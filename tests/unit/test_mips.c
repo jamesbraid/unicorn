@@ -474,6 +474,9 @@ static void check_cp0_cases(uc_mode mode, int model, const cp0_case *cases,
         a0 = c->written;
         v0 = v1 = 0;
         expected = c->expected;
+        if (c->reg == 16 && (mode & UC_MODE_BIG_ENDIAN)) {
+            expected |= 1 << 15; // Config.BE
+        }
 
         open_mips64_cpu(&uc, mode, model);
         OK(uc_reg_write(uc, UC_MIPS_REG_A0, &a0));
@@ -502,6 +505,70 @@ static void test_mips_count_compare(void)
     check_cp0_cases(UC_MODE_LITTLE_ENDIAN, UC_CPU_MIPS64_R4000, cases, 2);
 }
 
+static void test_mips_r10000_cp0(void)
+{
+    const cp0_case cases[] = {
+        {0, 0, 5, 5},                                    // Index
+        {2, 0, 0xc00000033fffffff, 0xc00000033fffffff},  // EntryLo0
+        {3, 0, 0xc00000033fffffff, 0xc00000033fffffff},  // EntryLo1
+        {4, 0, 0xffffffffff800000, 0xffffffffff800000},  // Context
+        {5, 0, 0x01ffe000, 0x01ffe000},                  // PageMask
+        {6, 0, 3, 3},                                    // Wired
+        {7, 0, 5, ~0ULL},                                // reserved
+        {8, 0, 5, 0},                                    // BadVAddr, read-only
+        {9, 0, 0x12345678, 0x12345678},                  // Count
+        {10, 0, 0xc0000fffffffe0aa, 0xc0000fffffffe0aa}, // EntryHi
+        {11, 0, 0x12345678, 0x12345678},                 // Compare
+        {12, 0, 0x344100e0, 0x344100e0},                 // Status
+        {13, 0, 0x300, 0x300},                           // Cause
+        {14, 0, 0xa800000000001234, 0xa800000000001234}, // EPC
+        {15, 0, 5, 0x926},                               // PRId, read-only
+        {16, 0, 2, 0x6c192602},                          // Config, only K0
+        {17, 0, 0x7badcafe, 0x7badcafe},                 // LLAddr
+        {18, 0, 0x1234567b, 0x1234567b},                 // WatchLo
+        {19, 0, 0xf, 0xf},                               // WatchHi
+        {20, 0, 0xffffffe000000000, 0xffffffe000000000}, // XContext
+        {21, 0, 0xffff, 0xffff},                         // FrameMask
+        {22, 0, ~0ULL, 0x3cffb},                         // Diagnostic
+        {24, 0, 0x12345678, 0x12345678},                 // reserved
+        {25, 0, 0x7ff, 0x1ff},                           // counter 0 control
+        {25, 1, 0x12345678, 0x12345678},                 // counter 0
+        {25, 2, 0x7ff, 0x1ff},                           // counter 1 control
+        {25, 3, 0x12345678, 0x12345678},                 // counter 1
+        {25, 5, 0x12345678, ~0ULL},                      // no counter 2
+        {26, 0, 0x7ff, 0x3ff},                           // ECC
+        {27, 0, 5, 0},                                   // CacheErr, read-only
+        {28, 0, 0x7fffffff, 0x7fffffff},                 // TagLo
+        {29, 0, 0x6000000f, 0x6000000f},                 // TagHi
+        {30, 0, 0xa800000000001234, 0xa800000000001234}, // ErrorEPC
+        {31, 0, 0x12345678, 0x12345678},                 // reserved
+    };
+    size_t count = sizeof(cases) / sizeof(cases[0]);
+
+    check_cp0_cases(UC_MODE_BIG_ENDIAN, UC_CPU_MIPS64_R10000, cases, count);
+    check_cp0_cases(UC_MODE_LITTLE_ENDIAN, UC_CPU_MIPS64_R10000, cases, count);
+}
+
+static void test_mips_r12000_cp0(void)
+{
+    const cp0_case r12000[] = {
+        {15, 0, 5, 0xe23},               // PRId
+        {22, 0, ~0ULL, 0x403fffb},       // Diagnostic
+        {25, 0, 0x7ff, 0x3ff},           // counter 0 control
+        {25, 6, 0x7ff, 0x3ff},           // counter 3 control
+        {25, 7, 0x12345678, 0x12345678}, // counter 3
+    };
+    const cp0_case r14000[] = {
+        {15, 0, 5, 0xf24},
+        {25, 7, 0x12345678, 0x12345678},
+    };
+
+    check_cp0_cases(UC_MODE_BIG_ENDIAN, UC_CPU_MIPS64_R12000, r12000, 5);
+    check_cp0_cases(UC_MODE_LITTLE_ENDIAN, UC_CPU_MIPS64_R12000, r12000, 5);
+    check_cp0_cases(UC_MODE_BIG_ENDIAN, UC_CPU_MIPS64_R14000, r14000, 2);
+    check_cp0_cases(UC_MODE_LITTLE_ENDIAN, UC_CPU_MIPS64_R14000, r14000, 2);
+}
+
 TEST_LIST = {
     {"test_mips_stop_at_branch", test_mips_stop_at_branch},
     {"test_mips_stop_at_delay_slot", test_mips_stop_at_delay_slot},
@@ -517,4 +584,6 @@ TEST_LIST = {
     {"test_mips_count_compare", test_mips_count_compare},
     {"test_mips_r10000_xkphys", test_mips_r10000_xkphys},
     {"test_mips_r10000_tlb", test_mips_r10000_tlb},
+    {"test_mips_r10000_cp0", test_mips_r10000_cp0},
+    {"test_mips_r12000_cp0", test_mips_r12000_cp0},
     {NULL, NULL}};

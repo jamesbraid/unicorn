@@ -855,6 +855,8 @@ const mips_def_t mips_defs[] =
         .PABITS = 40,
         .insn_flags = CPU_R10K,
         .mmu_type = MMU_TYPE_R4000,
+        .CP0_Diagnostic_rw_bitmask = 0x0003CFFB,
+        .PerfCtr_pairs = 2,
     },
     {
         .name = "R12000",
@@ -877,6 +879,8 @@ const mips_def_t mips_defs[] =
         .PABITS = 40,
         .insn_flags = CPU_R10K,
         .mmu_type = MMU_TYPE_R4000,
+        .CP0_Diagnostic_rw_bitmask = 0x0403FFFB,
+        .PerfCtr_pairs = 4,
     },
     {
         .name = "R14000",
@@ -899,6 +903,8 @@ const mips_def_t mips_defs[] =
         .PABITS = 40,
         .insn_flags = CPU_R10K,
         .mmu_type = MMU_TYPE_R4000,
+        .CP0_Diagnostic_rw_bitmask = 0x0403CFFB,
+        .PerfCtr_pairs = 4,
     },
 
 #endif

@@ -1289,7 +1289,9 @@ target_ulong helper_mftc0_configx(CPUMIPSState *env, target_ulong idx)
 
 void helper_mtc0_config0(CPUMIPSState *env, target_ulong arg1)
 {
-    env->CP0_Config0 = (env->CP0_Config0 & 0x81FFFFF8) | (arg1 & 0x00000007);
+    uint32_t keep = env->insn_flags & INSN_R10K ? 0xFFFFFFF8 : 0x81FFFFF8;
+
+    env->CP0_Config0 = (env->CP0_Config0 & keep) | (arg1 & 0x00000007);
 }
 
 void helper_mtc0_config2(CPUMIPSState *env, target_ulong arg1)
@@ -1368,6 +1370,9 @@ void helper_mtc0_watchlo(CPUMIPSState *env, target_ulong arg1, uint32_t sel)
      * not implemented.
      */
     env->CP0_WatchLo[sel] = (arg1 & ~0x7);
+    if (env->insn_flags & INSN_R10K) {
+        env->CP0_WatchLo[sel] |= arg1 & 0x3; /* R and W */
+    }
 }
 
 void helper_mtc0_watchhi(CPUMIPSState *env, target_ulong arg1, uint32_t sel)
@@ -1378,6 +1383,9 @@ void helper_mtc0_watchhi(CPUMIPSState *env, target_ulong arg1, uint32_t sel)
     }
     env->CP0_WatchHi[sel] = arg1 & mask;
     env->CP0_WatchHi[sel] &= ~(env->CP0_WatchHi[sel] & arg1 & 0x7);
+    if (env->insn_flags & INSN_R10K) {
+        env->CP0_WatchHi[sel] = arg1 & 0xF; /* physical address bits 39:36 */
+    }
 }
 
 void helper_mthc0_watchhi(CPUMIPSState *env, target_ulong arg1, uint32_t sel)
@@ -1424,9 +1432,38 @@ void helper_mttc0_debug(CPUMIPSState *env, target_ulong arg1)
                      (arg1 & ~((1 << CP0DB_SSt) | (1 << CP0DB_Halt)));
 }
 
+void helper_mtc0_diagnostic(CPUMIPSState *env, target_ulong arg1)
+{
+    env->CP0_Diagnostic = arg1 & env->cpu_model->CP0_Diagnostic_rw_bitmask;
+}
+
 void helper_mtc0_performance0(CPUMIPSState *env, target_ulong arg1)
 {
-    env->CP0_Performance0 = arg1 & 0x000007ff;
+    env->CP0_Performance[0] = arg1 & 0x000007ff;
+}
+
+/* Even selectors are control registers, odd ones the counters. */
+target_ulong helper_mfc0_r10k_performance(CPUMIPSState *env, uint32_t sel)
+{
+    if (sel / 2 >= env->cpu_model->PerfCtr_pairs) {
+        return ~(target_ulong)0;
+    }
+    return env->CP0_Performance[sel];
+}
+
+void helper_mtc0_r10k_performance(CPUMIPSState *env, target_ulong arg1,
+                                  uint32_t sel)
+{
+    int pairs = env->cpu_model->PerfCtr_pairs;
+
+    if (sel / 2 >= pairs) {
+        return;
+    }
+    if (!(sel & 1)) {
+        /* The R12000 widened the event field by one bit. */
+        arg1 &= pairs == 4 ? 0x3ff : 0x1ff;
+    }
+    env->CP0_Performance[sel] = arg1;
 }
 
 void helper_mtc0_errctl(CPUMIPSState *env, target_ulong arg1)
@@ -1434,6 +1471,11 @@ void helper_mtc0_errctl(CPUMIPSState *env, target_ulong arg1)
     int32_t wst = arg1 & (1 << CP0EC_WST);
     int32_t spr = arg1 & (1 << CP0EC_SPR);
     int32_t itc = env->itc_tag ? (arg1 & (1 << CP0EC_ITC)) : 0;
+
+    if (env->insn_flags & INSN_R10K) {
+        env->CP0_ErrCtl = arg1 & 0x3ff; /* the ECC register */
+        return;
+    }
 
     env->CP0_ErrCtl = wst | spr | itc;
 
@@ -1446,7 +1488,9 @@ void helper_mtc0_errctl(CPUMIPSState *env, target_ulong arg1)
 
 void helper_mtc0_taglo(CPUMIPSState *env, target_ulong arg1)
 {
-    if (env->hflags & MIPS_HFLAG_ITC_CACHE) {
+    if (env->insn_flags & INSN_R10K) {
+        env->CP0_TagLo = (uint32_t)arg1;
+    } else if (env->hflags & MIPS_HFLAG_ITC_CACHE) {
         /*
          * If CACHE instruction is configured for ITC tags then make all
          * CP0.TagLo bits writable. The actual write to ITC Configuration

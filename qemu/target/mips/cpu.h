@@ -970,6 +970,10 @@ struct CPUMIPSState {
     target_ulong CP0_XContext;
     int32_t CP0_Framemask;
 /*
+ * CP0 Register 22
+ */
+    int32_t CP0_Diagnostic;
+/*
  * CP0 Register 23
  */
     int32_t CP0_Debug;
@@ -998,7 +1002,7 @@ struct CPUMIPSState {
 /*
  * CP0 Register 25
  */
-    int32_t CP0_Performance0;
+    int32_t CP0_Performance[8];
 /*
  * CP0 Register 26
  */

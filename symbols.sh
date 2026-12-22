@@ -4531,7 +4531,10 @@ helper_mtc0_xcontext \
 helper_mtc0_framemask \
 helper_mtc0_debug \
 helper_mttc0_debug \
+helper_mtc0_diagnostic \
 helper_mtc0_performance0 \
+helper_mfc0_r10k_performance \
+helper_mtc0_r10k_performance \
 helper_mtc0_errctl \
 helper_mtc0_taglo \
 helper_mtc0_datalo \

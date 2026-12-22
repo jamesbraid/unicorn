@@ -6969,12 +6969,18 @@ static inline void gen_mfc0_unimplemented(DisasContext *ctx, TCGv arg)
     }
 }
 
+/* The R10000 has selects on this register only, before MIPS32 defined them. */
+static inline bool is_r10k_counter(DisasContext *ctx, int reg)
+{
+    return reg == CP0_REGISTER_25 && (ctx->insn_flags & INSN_R10K);
+}
+
 static void gen_mfc0(DisasContext *ctx, TCGv arg, int reg, int sel)
 {
     TCGContext *tcg_ctx = ctx->uc->tcg_ctx;
     //const char *register_name = "invalid";
 
-    if (sel != 0) {
+    if (sel != 0 && !is_r10k_counter(ctx, reg)) {
         check_insn(ctx, ISA_MIPS32);
     }
 
@@ -7260,6 +7266,7 @@ static void gen_mfc0(DisasContext *ctx, TCGv arg, int reg, int sel)
     case CP0_REGISTER_07:
         switch (sel) {
         case CP0_REG07__HWRENA:
+            CP0_CHECK(!(ctx->insn_flags & INSN_R10K)); /* reserved */
             check_insn(ctx, ISA_MIPS32R2);
             gen_mfc0_load32(tcg_ctx, arg, offsetof(CPUMIPSState, CP0_HWREna));
             //register_name = "HWREna";
@@ -7539,7 +7546,7 @@ static void gen_mfc0(DisasContext *ctx, TCGv arg, int reg, int sel)
         }
         break;
     case CP0_REGISTER_22:
-        tcg_gen_movi_tl(tcg_ctx, arg, 0); /* unimplemented */
+        gen_mfc0_load32(tcg_ctx, arg, offsetof(CPUMIPSState, CP0_Diagnostic));
         //register_name = "'Diagnostic"; /* implementation dependent */
         break;
     case CP0_REGISTER_23:
@@ -7590,9 +7597,13 @@ static void gen_mfc0(DisasContext *ctx, TCGv arg, int reg, int sel)
         }
         break;
     case CP0_REGISTER_25:
+        if (ctx->insn_flags & INSN_R10K) {
+            gen_helper_1e0i(mfc0_r10k_performance, arg, sel);
+            break;
+        }
         switch (sel) {
         case CP0_REG25__PERFCTL0:
-            gen_mfc0_load32(tcg_ctx, arg, offsetof(CPUMIPSState, CP0_Performance0));
+            gen_mfc0_load32(tcg_ctx, arg, offsetof(CPUMIPSState, CP0_Performance[0]));
             //register_name = "Performance0";
             break;
         case CP0_REG25__PERFCNT0:
@@ -7742,7 +7753,7 @@ static void gen_mtc0(DisasContext *ctx, TCGv arg, int reg, int sel)
     TCGContext *tcg_ctx = ctx->uc->tcg_ctx;
     //const char *register_name = "invalid";
 
-    if (sel != 0) {
+    if (sel != 0 && !is_r10k_counter(ctx, reg)) {
         check_insn(ctx, ISA_MIPS32);
     }
 
@@ -8003,6 +8014,7 @@ static void gen_mtc0(DisasContext *ctx, TCGv arg, int reg, int sel)
     case CP0_REGISTER_07:
         switch (sel) {
         case CP0_REG07__HWRENA:
+            CP0_CHECK(!(ctx->insn_flags & INSN_R10K)); /* reserved */
             check_insn(ctx, ISA_MIPS32R2);
             gen_helper_mtc0_hwrena(tcg_ctx, tcg_ctx->cpu_env, arg);
             ctx->base.is_jmp = DISAS_STOP;
@@ -8284,7 +8296,7 @@ static void gen_mtc0(DisasContext *ctx, TCGv arg, int reg, int sel)
         }
         break;
     case CP0_REGISTER_22:
-        /* ignored */
+        gen_helper_mtc0_diagnostic(tcg_ctx, tcg_ctx->cpu_env, arg);
         //register_name = "Diagnostic"; /* implementation dependent */
         break;
     case CP0_REGISTER_23:
@@ -8349,6 +8361,10 @@ static void gen_mtc0(DisasContext *ctx, TCGv arg, int reg, int sel)
         }
         break;
     case CP0_REGISTER_25:
+        if (ctx->insn_flags & INSN_R10K) {
+            gen_helper_0e1i(mtc0_r10k_performance, arg, sel);
+            break;
+        }
         switch (sel) {
         case CP0_REG25__PERFCTL0:
             gen_helper_mtc0_performance0(tcg_ctx, tcg_ctx->cpu_env, arg);
@@ -8507,7 +8523,7 @@ static void gen_dmfc0(DisasContext *ctx, TCGv arg, int reg, int sel)
     TCGContext *tcg_ctx = ctx->uc->tcg_ctx;
     //const char *register_name = "invalid";
 
-    if (sel != 0) {
+    if (sel != 0 && !is_r10k_counter(ctx, reg)) {
         check_insn(ctx, ISA_MIPS64);
     }
 
@@ -8766,6 +8782,7 @@ static void gen_dmfc0(DisasContext *ctx, TCGv arg, int reg, int sel)
     case CP0_REGISTER_07:
         switch (sel) {
         case CP0_REG07__HWRENA:
+            CP0_CHECK(!(ctx->insn_flags & INSN_R10K)); /* reserved */
             check_insn(ctx, ISA_MIPS32R2);
             gen_mfc0_load32(tcg_ctx, arg, offsetof(CPUMIPSState, CP0_HWREna));
             //register_name = "HWREna";
@@ -9037,7 +9054,7 @@ static void gen_dmfc0(DisasContext *ctx, TCGv arg, int reg, int sel)
         }
         break;
     case CP0_REGISTER_22:
-        tcg_gen_movi_tl(tcg_ctx, arg, 0); /* unimplemented */
+        gen_mfc0_load32(tcg_ctx, arg, offsetof(CPUMIPSState, CP0_Diagnostic));
         //register_name = "'Diagnostic"; /* implementation dependent */
         break;
     case CP0_REGISTER_23:
@@ -9087,9 +9104,13 @@ static void gen_dmfc0(DisasContext *ctx, TCGv arg, int reg, int sel)
         }
         break;
     case CP0_REGISTER_25:
+        if (ctx->insn_flags & INSN_R10K) {
+            gen_helper_1e0i(mfc0_r10k_performance, arg, sel);
+            break;
+        }
         switch (sel) {
         case CP0_REG25__PERFCTL0:
-            gen_mfc0_load32(tcg_ctx, arg, offsetof(CPUMIPSState, CP0_Performance0));
+            gen_mfc0_load32(tcg_ctx, arg, offsetof(CPUMIPSState, CP0_Performance[0]));
             //register_name = "Performance0";
             break;
         case CP0_REG25__PERFCNT0:
@@ -9233,7 +9254,7 @@ static void gen_dmtc0(DisasContext *ctx, TCGv arg, int reg, int sel)
     TCGContext *tcg_ctx = ctx->uc->tcg_ctx;
     //const char *register_name = "invalid";
 
-    if (sel != 0) {
+    if (sel != 0 && !is_r10k_counter(ctx, reg)) {
         check_insn(ctx, ISA_MIPS64);
     }
 
@@ -9493,6 +9514,7 @@ static void gen_dmtc0(DisasContext *ctx, TCGv arg, int reg, int sel)
     case CP0_REGISTER_07:
         switch (sel) {
         case CP0_REG07__HWRENA:
+            CP0_CHECK(!(ctx->insn_flags & INSN_R10K)); /* reserved */
             check_insn(ctx, ISA_MIPS32R2);
             gen_helper_mtc0_hwrena(tcg_ctx, tcg_ctx->cpu_env, arg);
             ctx->base.is_jmp = DISAS_STOP;
@@ -9767,7 +9789,7 @@ static void gen_dmtc0(DisasContext *ctx, TCGv arg, int reg, int sel)
         }
         break;
     case CP0_REGISTER_22:
-        /* ignored */
+        gen_helper_mtc0_diagnostic(tcg_ctx, tcg_ctx->cpu_env, arg);
         //register_name = "Diagnostic"; /* implementation dependent */
         break;
     case CP0_REGISTER_23:
@@ -9830,6 +9852,10 @@ static void gen_dmtc0(DisasContext *ctx, TCGv arg, int reg, int sel)
         }
         break;
     case CP0_REGISTER_25:
+        if (ctx->insn_flags & INSN_R10K) {
+            gen_helper_0e1i(mtc0_r10k_performance, arg, sel);
+            break;
+        }
         switch (sel) {
         case CP0_REG25__PERFCTL0:
             gen_helper_mtc0_performance0(tcg_ctx, tcg_ctx->cpu_env, arg);
