@@ -348,7 +348,7 @@ target_ulong helper_mftc0_tcschefback(CPUMIPSState *env)
 target_ulong helper_mfc0_count(CPUMIPSState *env)
 {
     // return (int32_t)cpu_mips_get_count(env);
-    return 0;
+    return env->CP0_Count;
 }
 
 target_ulong helper_mfc0_saar(CPUMIPSState *env)
@@ -1069,6 +1069,7 @@ void helper_mtc0_hwrena(CPUMIPSState *env, target_ulong arg1)
 void helper_mtc0_count(CPUMIPSState *env, target_ulong arg1)
 {
     //cpu_mips_store_count(env, arg1);
+    env->CP0_Count = arg1;
 }
 
 void helper_mtc0_saari(CPUMIPSState *env, target_ulong arg1)
@@ -1158,6 +1159,7 @@ void helper_mttc0_entryhi(CPUMIPSState *env, target_ulong arg1)
 void helper_mtc0_compare(CPUMIPSState *env, target_ulong arg1)
 {
     // cpu_mips_store_compare(env, arg1);
+    env->CP0_Compare = arg1;
 }
 
 void helper_mtc0_status(CPUMIPSState *env, target_ulong arg1)

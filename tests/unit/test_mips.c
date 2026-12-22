@@ -222,6 +222,101 @@ static void test_mips_simple_coredump_2137(void)
     OK(uc_close(uc));
 }
 
+#define DMFC0(rt, rd, sel) (0x40200000 | (rt) << 16 | (rd) << 11 | (sel))
+#define DMTC0(rt, rd, sel) (0x40a00000 | (rt) << 16 | (rd) << 11 | (sel))
+#define MFC0(rt, rd, sel) (0x40000000 | (rt) << 16 | (rd) << 11 | (sel))
+#define MTC0(rt, rd, sel) (0x40800000 | (rt) << 16 | (rd) << 11 | (sel))
+
+static void write_insns(uc_engine *uc, uc_mode mode, uint64_t address,
+                        const uint32_t *insns, size_t count)
+{
+    uint8_t code[4];
+    size_t i;
+    int j;
+
+    for (i = 0; i < count; i++) {
+        for (j = 0; j < 4; j++) {
+            code[j] =
+                insns[i] >> (mode & UC_MODE_BIG_ENDIAN ? 24 - 8 * j : 8 * j);
+        }
+        OK(uc_mem_write(uc, address + i * 4, code, 4));
+    }
+}
+
+static uc_err run_insns(uc_engine *uc, uc_mode mode, const uint32_t *insns,
+                        size_t count)
+{
+    // The code runs through kseg0, which needs no TLB entry.
+    const uint64_t pc = 0xffffffff80000000 | code_start;
+
+    write_insns(uc, mode, code_start, insns, count);
+    OK(uc_ctl_remove_cache(uc, pc, pc + code_len));
+    return uc_emu_start(uc, pc, pc + count * 4, 0, 0);
+}
+
+static void open_mips64_cpu(uc_engine **uc, uc_mode mode, int model)
+{
+    uint64_t status = 0x344000e0; // CU1 CU0 FR BEV KX SX UX
+
+    OK(uc_open(UC_ARCH_MIPS, UC_MODE_MIPS64 | mode, uc));
+    OK(uc_ctl_set_cpu_model(*uc, model));
+    OK(uc_mem_map(*uc, code_start, code_len, UC_PROT_ALL));
+    OK(uc_reg_write(*uc, UC_MIPS_REG_CP0_STATUS, &status));
+}
+
+typedef struct {
+    int reg;
+    int sel;
+    uint64_t written;
+    uint64_t expected;
+} cp0_case;
+
+static void check_cp0_cases(uc_mode mode, int model, const cp0_case *cases,
+                            size_t count)
+{
+    uc_engine *uc;
+    uint64_t a0, v0, v1, expected;
+    uc_err err;
+    size_t i;
+
+    for (i = 0; i < count; i++) {
+        const cp0_case *c = &cases[i];
+        const uint32_t insns[] = {
+            DMTC0(4, c->reg, c->sel), DMFC0(2, c->reg, c->sel),
+            MTC0(0, c->reg, c->sel), // clear it, then move the low word
+            MTC0(4, c->reg, c->sel), MFC0(3, c->reg, c->sel)};
+
+        a0 = c->written;
+        v0 = v1 = 0;
+        expected = c->expected;
+
+        open_mips64_cpu(&uc, mode, model);
+        OK(uc_reg_write(uc, UC_MIPS_REG_A0, &a0));
+        err = run_insns(uc, mode, insns, 5);
+        OK(uc_reg_read(uc, UC_MIPS_REG_V0, &v0));
+        OK(uc_reg_read(uc, UC_MIPS_REG_V1, &v1));
+        TEST_CHECK_(err == UC_ERR_OK, "$%d,%d runs: %s", c->reg, c->sel,
+                    uc_strerror(err));
+        TEST_CHECK_(v0 == expected, "$%d,%d dmfc0 %llx, want %llx", c->reg,
+                    c->sel, (unsigned long long)v0,
+                    (unsigned long long)expected);
+        expected = (int64_t)(int32_t)expected;
+        TEST_CHECK_(v1 == expected, "$%d,%d mfc0 %llx, want %llx", c->reg,
+                    c->sel, (unsigned long long)v1,
+                    (unsigned long long)expected);
+        OK(uc_close(uc));
+    }
+}
+
+static void test_mips_count_compare(void)
+{
+    const cp0_case cases[] = {{9, 0, 0x12345678, 0x12345678},
+                              {11, 0, 0x12345678, 0x12345678}};
+
+    check_cp0_cases(UC_MODE_BIG_ENDIAN, UC_CPU_MIPS64_R4000, cases, 2);
+    check_cp0_cases(UC_MODE_LITTLE_ENDIAN, UC_CPU_MIPS64_R4000, cases, 2);
+}
+
 TEST_LIST = {
     {"test_mips_stop_at_branch", test_mips_stop_at_branch},
     {"test_mips_stop_at_delay_slot", test_mips_stop_at_delay_slot},
@@ -234,4 +329,5 @@ TEST_LIST = {
      test_mips_stop_delay_slot_from_qiling},
      {"test_mips_simple_coredump_2134", test_mips_simple_coredump_2134},
      {"test_mips_simple_coredump_2137", test_mips_simple_coredump_2137},
+    {"test_mips_count_compare", test_mips_count_compare},
     {NULL, NULL}};
