@@ -569,6 +569,41 @@ static void test_mips_r12000_cp0(void)
     check_cp0_cases(UC_MODE_LITTLE_ENDIAN, UC_CPU_MIPS64_R14000, r14000, 2);
 }
 
+static void test_mips_mem_hook_in_delay_slot_cb(uc_engine *uc, uc_mem_type type,
+                                               uint64_t address, int size,
+                                               int64_t value, void *user_data)
+{
+}
+
+// A memory hook restores the CPU state inside a delay slot. The branch must
+// still leave the delay slot, or a jump at its target is a reserved instruction.
+static void test_mips_mem_hook_in_delay_slot(void)
+{
+    uc_engine *uc;
+    uc_hook hook;
+    char code[] = "\x0c\x00\x00\x04"  // jal 0x10000010
+                  "\x8d\x28\x00\x00"  // lw $t0, 0($t1)
+                  "\x24\x0a\x00\x01"  // addiu $t2, $zero, 1
+                  "\x00\x00\x00\x00"  // nop
+                  "\x03\xe0\x00\x08"  // jr $ra
+                  "\x00\x00\x00\x00"; // nop
+    int t1 = code_start + 0x2000;
+    int t2 = 0;
+
+    uc_common_setup(&uc, UC_ARCH_MIPS, UC_MODE_MIPS32 | UC_MODE_BIG_ENDIAN,
+                    code, sizeof(code) - 1);
+    OK(uc_reg_write(uc, UC_MIPS_REG_T1, &t1));
+    OK(uc_hook_add(uc, &hook, UC_HOOK_MEM_READ,
+                   test_mips_mem_hook_in_delay_slot_cb, NULL, 1, 0));
+
+    OK(uc_emu_start(uc, code_start, code_start + 0xc, 0, 0));
+
+    OK(uc_reg_read(uc, UC_MIPS_REG_T2, &t2));
+    TEST_CHECK(t2 == 1);
+
+    OK(uc_close(uc));
+}
+
 TEST_LIST = {
     {"test_mips_stop_at_branch", test_mips_stop_at_branch},
     {"test_mips_stop_at_delay_slot", test_mips_stop_at_delay_slot},
@@ -585,5 +620,6 @@ TEST_LIST = {
     {"test_mips_r10000_xkphys", test_mips_r10000_xkphys},
     {"test_mips_r10000_tlb", test_mips_r10000_tlb},
     {"test_mips_r10000_cp0", test_mips_r10000_cp0},
+    {"test_mips_mem_hook_in_delay_slot", test_mips_mem_hook_in_delay_slot},
     {"test_mips_r12000_cp0", test_mips_r12000_cp0},
     {NULL, NULL}};

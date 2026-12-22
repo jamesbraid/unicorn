@@ -13143,6 +13143,8 @@ static void gen_branch(DisasContext *ctx, int insn_bytes)
         int proc_hflags = ctx->hflags & MIPS_HFLAG_BMASK;
         /* Branches completion */
         clear_branch_hflags(ctx);
+        /* A memory hook in the delay slot leaves the branch flags in env. */
+        tcg_gen_movi_i32(tcg_ctx, tcg_ctx->hflags, ctx->hflags);
         ctx->base.is_jmp = DISAS_NORETURN;
         /* FIXME: Need to clear can_do_io.  */
         switch (proc_hflags & MIPS_HFLAG_BMASK_BASE) {
