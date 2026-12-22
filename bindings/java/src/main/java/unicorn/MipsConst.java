@@ -39,7 +39,10 @@ public interface MipsConst {
     public static final int UC_CPU_MIPS64_LOONGSON_2E = 10;
     public static final int UC_CPU_MIPS64_LOONGSON_2F = 11;
     public static final int UC_CPU_MIPS64_MIPS64DSPR2 = 12;
-    public static final int UC_CPU_MIPS64_ENDING = 13;
+    public static final int UC_CPU_MIPS64_R10000 = 13;
+    public static final int UC_CPU_MIPS64_R12000 = 14;
+    public static final int UC_CPU_MIPS64_R14000 = 15;
+    public static final int UC_CPU_MIPS64_ENDING = 16;
 
     // MIPS registers
 

@@ -42,7 +42,10 @@ module Mips =
     let UC_CPU_MIPS64_LOONGSON_2E = 10
     let UC_CPU_MIPS64_LOONGSON_2F = 11
     let UC_CPU_MIPS64_MIPS64DSPR2 = 12
-    let UC_CPU_MIPS64_ENDING = 13
+    let UC_CPU_MIPS64_R10000 = 13
+    let UC_CPU_MIPS64_R12000 = 14
+    let UC_CPU_MIPS64_R14000 = 15
+    let UC_CPU_MIPS64_ENDING = 16
 
     // MIPS registers
 
