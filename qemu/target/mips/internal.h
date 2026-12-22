@@ -106,6 +106,8 @@ struct r4k_tlb_t {
     unsigned int RI0:1;
     unsigned int RI1:1;
     unsigned int EHINV:1;
+    unsigned int UC0:2;
+    unsigned int UC1:2;
     uint64_t PFN[2];
 };
 
@@ -258,7 +260,7 @@ static inline void restore_msa_fp_status(CPUMIPSState *env)
 
 static inline void restore_pamask(CPUMIPSState *env)
 {
-    if (env->hflags & MIPS_HFLAG_ELPA) {
+    if ((env->hflags & MIPS_HFLAG_ELPA) || (env->insn_flags & INSN_R10K)) {
         env->PAMask = (1ULL << env->PABITS) - 1;
     } else {
         env->PAMask = PAMASK_BASE;

@@ -226,6 +226,10 @@ static void test_mips_simple_coredump_2137(void)
 #define DMTC0(rt, rd, sel) (0x40a00000 | (rt) << 16 | (rd) << 11 | (sel))
 #define MFC0(rt, rd, sel) (0x40000000 | (rt) << 16 | (rd) << 11 | (sel))
 #define MTC0(rt, rd, sel) (0x40800000 | (rt) << 16 | (rd) << 11 | (sel))
+#define TLBR 0x42000001
+#define TLBWI 0x42000002
+#define SD_A0_A1 0xfca40000 // sd $a0, 0($a1)
+#define LD_V0_A1 0xdca20000 // ld $v0, 0($a1)
 
 static void write_insns(uc_engine *uc, uc_mode mode, uint64_t address,
                         const uint32_t *insns, size_t count)
@@ -262,6 +266,187 @@ static void open_mips64_cpu(uc_engine **uc, uc_mode mode, int model)
     OK(uc_ctl_set_cpu_model(*uc, model));
     OK(uc_mem_map(*uc, code_start, code_len, UC_PROT_ALL));
     OK(uc_reg_write(*uc, UC_MIPS_REG_CP0_STATUS, &status));
+}
+
+typedef struct {
+    uint64_t address[4];
+    int count;
+} access_log;
+
+static void log_access(uc_engine *uc, uc_mem_type type, uint64_t address,
+                       int size, int64_t value, void *user_data)
+{
+    access_log *log = user_data;
+
+    if (log->count < 4) {
+        log->address[log->count] = address;
+    }
+    log->count++;
+}
+
+static bool log_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address,
+                         int size, int64_t value, void *user_data)
+{
+    log_access(uc, type, address, size, value, user_data);
+    return false;
+}
+
+static uint64_t mmio_read(uc_engine *uc, uint64_t offset, unsigned size,
+                          void *user_data)
+{
+    return *(uint64_t *)user_data + offset;
+}
+
+static void mmio_write(uc_engine *uc, uint64_t offset, unsigned size,
+                       uint64_t value, void *user_data)
+{
+    *(uint64_t *)user_data = value;
+}
+
+static void check_r10000_xkphys(uc_mode mode)
+{
+    const uint32_t access[] = {SD_A0_A1, LD_V0_A1};
+    const uint32_t access32[] = {0xaca40000,  // sw $a0, 0($a1)
+                                 0x8ca20000}; // lw $v0, 0($a1)
+    const uint32_t movz[] = {0x0080100a};     // movz $v0, $a0, $zero
+    // Uncached with attribute 1, 2 and 3, and cached on node 1.
+    const uint64_t vaddr[] = {0x9200000001000008, 0x9400000001000008,
+                              0x9600000001000008, 0xa800000101000008};
+    const uint64_t paddr[] = {0x0200000001000008, 0x0400000001000008,
+                              0x0600000001000008, 0x0000000101000008};
+    uc_engine *uc;
+    uc_hook hh, hh_unmapped;
+    access_log log, unmapped;
+    uint64_t a0, v0, a1, pc, device = 0;
+    uint8_t bytes[8];
+    int i, j;
+
+    open_mips64_cpu(&uc, mode, UC_CPU_MIPS64_R10000);
+    OK(uc_hook_add(uc, &hh, UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, log_access,
+                   &log, 1, 0));
+    OK(uc_hook_add(uc, &hh_unmapped, UC_HOOK_MEM_UNMAPPED, log_unmapped,
+                   &unmapped, 1, 0));
+
+    for (i = 0; i < 4; i++) {
+        OK(uc_mem_map(uc, paddr[i] & ~0xfffULL, 0x1000, UC_PROT_ALL));
+    }
+    for (i = 0; i < 4; i++) {
+        a0 = 0x0102030405060708 + i;
+        a1 = vaddr[i];
+        v0 = 0;
+        log.count = 0;
+        OK(uc_reg_write(uc, UC_MIPS_REG_A0, &a0));
+        OK(uc_reg_write(uc, UC_MIPS_REG_A1, &a1));
+        OK(run_insns(uc, mode, access, 2));
+        OK(uc_reg_read(uc, UC_MIPS_REG_V0, &v0));
+        TEST_CHECK(v0 == a0);
+        TEST_CHECK(log.count == 2);
+        TEST_CHECK(log.address[0] == paddr[i]);
+        TEST_CHECK(log.address[1] == paddr[i]);
+    }
+    // Each store reached its own mapping, in the CPU's byte order.
+    for (i = 0; i < 4; i++) {
+        a0 = 0x0102030405060708 + i;
+        OK(uc_mem_read(uc, paddr[i], bytes, 8));
+        for (j = 0; j < 8; j++) {
+            TEST_CHECK(bytes[j] ==
+                       (uint8_t)(a0 >> (mode & UC_MODE_BIG_ENDIAN ? 56 - 8 * j
+                                                                  : 8 * j)));
+        }
+    }
+
+    OK(uc_mmio_map(uc, 0x0200000010000000, 0x1000, mmio_read, &device,
+                   mmio_write, &device));
+    a1 = 0x9200000010000010;
+    OK(uc_reg_write(uc, UC_MIPS_REG_A1, &a1));
+    OK(run_insns(uc, mode, access32, 2));
+    OK(uc_reg_read(uc, UC_MIPS_REG_V0, &v0));
+    TEST_CHECK(device == (uint32_t)a0);
+    TEST_CHECK(v0 == (uint32_t)a0 + 0x10);
+
+    a1 = 0x9600000020000000;
+    unmapped.count = 0;
+    OK(uc_reg_write(uc, UC_MIPS_REG_A1, &a1));
+    uc_assert_err(UC_ERR_WRITE_UNMAPPED, run_insns(uc, mode, access, 2));
+    TEST_CHECK(unmapped.count == 1);
+    TEST_CHECK(unmapped.address[0] == 0x0600000020000000);
+
+    // Run code there too, with a MIPS IV instruction.
+    pc = 0x9600000001000100;
+    write_insns(uc, mode, 0x0600000001000100, movz, 1);
+    OK(uc_emu_start(uc, pc, pc + 4, 0, 0));
+    OK(uc_reg_read(uc, UC_MIPS_REG_V0, &v0));
+    TEST_CHECK(v0 == a0);
+
+    // Bits 56:40 are not address bits, and a cached access has no attribute.
+    a1 = 0x9000010000000000;
+    OK(uc_reg_write(uc, UC_MIPS_REG_A1, &a1));
+    uc_assert_err(UC_ERR_EXCEPTION, run_insns(uc, mode, access, 2));
+    a1 = 0xaa00000001000008;
+    OK(uc_reg_write(uc, UC_MIPS_REG_A1, &a1));
+    uc_assert_err(UC_ERR_EXCEPTION, run_insns(uc, mode, access, 2));
+
+    OK(uc_close(uc));
+}
+
+static void test_mips_r10000_xkphys(void)
+{
+    check_r10000_xkphys(UC_MODE_BIG_ENDIAN);
+    check_r10000_xkphys(UC_MODE_LITTLE_ENDIAN);
+}
+
+static void check_r10000_tlb(uc_mode mode)
+{
+    const uint32_t insns[] = {
+        MTC0(0, 0, 0),   // Index = 0
+        MTC0(0, 5, 0),   // PageMask = 4K
+        DMTC0(5, 10, 0), // EntryHi = $a1
+        DMTC0(6, 2, 0),  // EntryLo0 = $a2
+        DMTC0(7, 3, 0),  // EntryLo1 = $a3
+        TLBWI,           DMTC0(0, 2, 0), DMTC0(0, 3, 0), TLBR,
+        DMFC0(8, 2, 0), // $t0 = EntryLo0
+        DMFC0(9, 3, 0), // $t1 = EntryLo1
+        SD_A0_A1,        LD_V0_A1,
+        0xfca41000, // sd $a0, 0x1000($a1)
+    };
+    uc_engine *uc;
+    uc_hook hh;
+    access_log log = {{0}, 0};
+    uint64_t a0 = 0x1122334455667788;
+    uint64_t a1 = 0xc000000000002000;
+    uint64_t lo0 = 0x4000000000040017; // UC 1, PFN 0x1000, uncached, D V G
+    uint64_t lo1 = 0x400000000004005f; // UC 1, PFN 0x1001, cached, D V G
+    uint64_t v0 = 0, t0 = 0, t1 = 0;
+
+    open_mips64_cpu(&uc, mode, UC_CPU_MIPS64_R10000);
+    OK(uc_mem_map(uc, 0x0200000001000000, 0x1000, UC_PROT_ALL));
+    OK(uc_mem_map(uc, 0x0000000001001000, 0x1000, UC_PROT_ALL));
+    OK(uc_hook_add(uc, &hh, UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, log_access,
+                   &log, 1, 0));
+    OK(uc_reg_write(uc, UC_MIPS_REG_A0, &a0));
+    OK(uc_reg_write(uc, UC_MIPS_REG_A1, &a1));
+    OK(uc_reg_write(uc, UC_MIPS_REG_A2, &lo0));
+    OK(uc_reg_write(uc, UC_MIPS_REG_A3, &lo1));
+    OK(run_insns(uc, mode, insns, sizeof(insns) / sizeof(insns[0])));
+    OK(uc_reg_read(uc, UC_MIPS_REG_V0, &v0));
+    OK(uc_reg_read(uc, UC_MIPS_REG_T0, &t0));
+    OK(uc_reg_read(uc, UC_MIPS_REG_T1, &t1));
+
+    TEST_CHECK(v0 == a0);
+    TEST_CHECK(t0 == lo0);
+    TEST_CHECK(t1 == lo1);
+    TEST_CHECK(log.count == 3);
+    TEST_CHECK(log.address[0] == 0x0200000001000000);
+    TEST_CHECK(log.address[1] == 0x0200000001000000);
+    TEST_CHECK(log.address[2] == 0x0000000001001000);
+
+    OK(uc_close(uc));
+}
+
+static void test_mips_r10000_tlb(void)
+{
+    check_r10000_tlb(UC_MODE_BIG_ENDIAN);
+    check_r10000_tlb(UC_MODE_LITTLE_ENDIAN);
 }
 
 typedef struct {
@@ -330,4 +515,6 @@ TEST_LIST = {
      {"test_mips_simple_coredump_2134", test_mips_simple_coredump_2134},
      {"test_mips_simple_coredump_2137", test_mips_simple_coredump_2137},
     {"test_mips_count_compare", test_mips_count_compare},
+    {"test_mips_r10000_xkphys", test_mips_r10000_xkphys},
+    {"test_mips_r10000_tlb", test_mips_r10000_tlb},
     {NULL, NULL}};

@@ -648,6 +648,14 @@ static void r4k_fill_tlb(CPUMIPSState *env, int idx)
     tlb->XI1 = (env->CP0_EntryLo1 >> CP0EnLo_XI) & 1;
     tlb->RI1 = (env->CP0_EntryLo1 >> CP0EnLo_RI) & 1;
     tlb->PFN[1] = (get_tlb_pfn_from_entrylo(env->CP0_EntryLo1) & ~mask) << 12;
+#if defined(TARGET_MIPS64)
+    if (env->insn_flags & INSN_R10K) {
+        /* The RI and XI bits are the uncached attribute here. */
+        tlb->UC0 = extract64(env->CP0_EntryLo0, CP0EnLo_UC, 2);
+        tlb->UC1 = extract64(env->CP0_EntryLo1, CP0EnLo_UC, 2);
+        tlb->RI0 = tlb->XI0 = tlb->RI1 = tlb->XI1 = 0;
+    }
+#endif
 }
 
 void r4k_helper_tlbinv(CPUMIPSState *env)
@@ -837,6 +845,12 @@ void r4k_helper_tlbr(CPUMIPSState *env)
                         ((uint64_t)tlb->RI1 << CP0EnLo_RI) |
                         ((uint64_t)tlb->XI1 << CP0EnLo_XI) | (tlb->C1 << 3) |
                         get_entrylo_pfn_from_tlb(tlb->PFN[1] >> 12);
+#if defined(TARGET_MIPS64)
+        if (env->insn_flags & INSN_R10K) {
+            env->CP0_EntryLo0 |= (uint64_t)tlb->UC0 << CP0EnLo_UC;
+            env->CP0_EntryLo1 |= (uint64_t)tlb->UC1 << CP0EnLo_UC;
+        }
+#endif
     }
 }
 

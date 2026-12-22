@@ -64,6 +64,17 @@ int fixed_mmu_map_address(CPUMIPSState *env, hwaddr *physical, int *prot,
     return TLBRET_MATCH;
 }
 
+#if defined(TARGET_MIPS64)
+/*
+ * The R10000 drives a two-bit attribute above the physical address of an
+ * uncached or uncached accelerated access.
+ */
+static bool has_uncached_attribute(CPUMIPSState *env, unsigned int cca)
+{
+    return (env->insn_flags & INSN_R10K) && (cca == 2 || cca == 7);
+}
+#endif
+
 /* MIPS32/MIPS64 R4000-style MMU emulation */
 int r4k_map_address(CPUMIPSState *env, hwaddr *physical, int *prot,
                     target_ulong address, int rw, int access_type)
@@ -103,6 +114,11 @@ int r4k_map_address(CPUMIPSState *env, hwaddr *physical, int *prot,
             }
             if (rw != MMU_DATA_STORE || (n ? tlb->D1 : tlb->D0)) {
                 *physical = tlb->PFN[n] | (address & (mask >> 1));
+#if defined(TARGET_MIPS64)
+                if (has_uncached_attribute(env, n ? tlb->C1 : tlb->C0)) {
+                    *physical |= (hwaddr)(n ? tlb->UC1 : tlb->UC0) << 57;
+                }
+#endif
                 *prot = PAGE_READ;
                 if (n ? tlb->D1 : tlb->D0) {
                     *prot |= PAGE_WRITE;
@@ -283,7 +299,12 @@ static int get_physical_address(CPUMIPSState *env, hwaddr *physical,
         }
     } else if (address < 0xC000000000000000ULL) {
         /* xkphys */
-        if ((address & 0x07FFFFFFFFFFFFFFULL) <= env->PAMask) {
+        uint64_t pamask = env->PAMask;
+
+        if (has_uncached_attribute(env, (address >> 59) & 0x7)) {
+            pamask |= 3ULL << 57;
+        }
+        if (!(address & 0x07FFFFFFFFFFFFFFULL & ~pamask)) {
             /* KX/SX/UX bit to check for each xkphys EVA access mode */
             static const uint8_t am_ksux[8] = {
                 [CP0SC_AM_UK]    = (1u << CP0St_KX),
@@ -305,7 +326,7 @@ static int get_physical_address(CPUMIPSState *env, hwaddr *physical,
             if (env->CP0_Status & am_ksux[am]) {
                 ret = get_seg_physical_address(env, physical, prot,
                                                real_address, rw, access_type,
-                                               mmu_idx, am, false, env->PAMask,
+                                               mmu_idx, am, false, pamask,
                                                0);
             } else {
                 ret = TLBRET_BADADDR;

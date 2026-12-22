@@ -830,6 +830,76 @@ const mips_def_t mips_defs[] =
         .insn_flags = CPU_MIPS64R2 | ASE_DSP | ASE_DSP_R2,
         .mmu_type = MMU_TYPE_R4000,
     },
+    {
+        /*
+         * The board sets Config bits 24:0 of this family at reset, and the
+         * PRId revision varies, so both are one example of each part.
+         */
+        .name = "R10000",
+        .CP0_PRid = 0x00000926,
+        /* 32k L1 caches, 1M L2 cache with 128-byte lines, noncoherent kseg0. */
+        .CP0_Config0 = (3 << 29) | (3 << 26) | (3 << 19) | (1 << 16) |
+                       (1 << 13) | (3 << 9) | (0x3 << CP0C0_K0),
+        /* Note: Config1 is only used internally, there is only Config0. */
+        .CP0_Config1 = (1 << CP0C1_FP) | (63 << CP0C1_MMU) | (1 << CP0C1_WR),
+        .CP0_LLAddr_rw_bitmask = 0xFFFFFFFF,
+        .CP0_LLAddr_shift = 0,
+        .SYNCI_Step = 32,
+        .CCRes = 2,
+        .CP0_Status_rw_bitmask = 0xF67DFFFF,
+        /* A full 64bit FPU that doesn't use the fcr0 bits. */
+        .CP1_fcr0 = (0x9 << FCR0_PRID) | (0x0 << FCR0_REV),
+        .CP1_fcr31 = 0,
+        .CP1_fcr31_rw_bitmask = 0xFF83FFFF,
+        .SEGBITS = 44,
+        .PABITS = 40,
+        .insn_flags = CPU_R10K,
+        .mmu_type = MMU_TYPE_R4000,
+    },
+    {
+        .name = "R12000",
+        .CP0_PRid = 0x00000e23,
+        /* 32k L1 caches, 1M L2 cache with 128-byte lines, noncoherent kseg0. */
+        .CP0_Config0 = (3 << 29) | (3 << 26) | (3 << 19) | (1 << 16) |
+                       (1 << 13) | (3 << 9) | (0x3 << CP0C0_K0),
+        /* Note: Config1 is only used internally, there is only Config0. */
+        .CP0_Config1 = (1 << CP0C1_FP) | (63 << CP0C1_MMU) | (1 << CP0C1_WR),
+        .CP0_LLAddr_rw_bitmask = 0xFFFFFFFF,
+        .CP0_LLAddr_shift = 0,
+        .SYNCI_Step = 32,
+        .CCRes = 2,
+        .CP0_Status_rw_bitmask = 0xF67DFFFF,
+        /* A full 64bit FPU that doesn't use the fcr0 bits. */
+        .CP1_fcr0 = (0x9 << FCR0_PRID) | (0x0 << FCR0_REV),
+        .CP1_fcr31 = 0,
+        .CP1_fcr31_rw_bitmask = 0xFF83FFFF,
+        .SEGBITS = 44,
+        .PABITS = 40,
+        .insn_flags = CPU_R10K,
+        .mmu_type = MMU_TYPE_R4000,
+    },
+    {
+        .name = "R14000",
+        .CP0_PRid = 0x00000f24,
+        /* 32k L1 caches, 2M L2 cache with 128-byte lines, noncoherent kseg0. */
+        .CP0_Config0 = (3 << 29) | (3 << 26) | (3 << 19) | (2 << 16) |
+                       (1 << 13) | (3 << 9) | (0x3 << CP0C0_K0),
+        /* Note: Config1 is only used internally, there is only Config0. */
+        .CP0_Config1 = (1 << CP0C1_FP) | (63 << CP0C1_MMU) | (1 << CP0C1_WR),
+        .CP0_LLAddr_rw_bitmask = 0xFFFFFFFF,
+        .CP0_LLAddr_shift = 0,
+        .SYNCI_Step = 32,
+        .CCRes = 2,
+        .CP0_Status_rw_bitmask = 0xF67DFFFF,
+        /* A full 64bit FPU that doesn't use the fcr0 bits. */
+        .CP1_fcr0 = (0x9 << FCR0_PRID) | (0x0 << FCR0_REV),
+        .CP1_fcr31 = 0,
+        .CP1_fcr31_rw_bitmask = 0xFF83FFFF,
+        .SEGBITS = 44,
+        .PABITS = 40,
+        .insn_flags = CPU_R10K,
+        .mmu_type = MMU_TYPE_R4000,
+    },
 
 #endif
 };

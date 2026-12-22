@@ -602,6 +602,7 @@ struct CPUMIPSState {
     uint64_t CP0_EntryLo1;
 #if defined(TARGET_MIPS64)
 # define CP0EnLo_RI 63
+# define CP0EnLo_UC 62 /* 63..62, R10000 only */
 # define CP0EnLo_XI 62
 #else
 # define CP0EnLo_RI 31
