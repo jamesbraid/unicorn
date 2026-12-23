@@ -1609,6 +1609,10 @@ load_helper(CPUArchState *env, target_ulong addr, TCGMemOpIdx oi,
 
         if (handled) {
             uc->invalid_error = UC_ERR_OK;
+            /* The hook may have mapped memory, which can move the TLB. */
+            index = tlb_index(env, mmu_idx, addr);
+            entry = tlb_entry(env, mmu_idx, addr);
+            tlb_addr = code_read ? entry->addr_code : entry->addr_read;
             /* If the TLB entry is for a different page, reload and try again.  */
             if (!tlb_hit(env->uc, tlb_addr, addr)) {
                 if (!victim_tlb_hit(env, mmu_idx, index, tlb_off,
@@ -1672,6 +1676,8 @@ load_helper(CPUArchState *env, target_ulong addr, TCGMemOpIdx oi,
                     A better approach is not always invalidating tlb but this
                     might cause more chaos regarding re-entry (nested uc_emu_start).
         */
+        index = tlb_index(env, mmu_idx, addr);
+        entry = tlb_entry(env, mmu_idx, addr);
         if (tlb_entry_is_empty(entry)) {
             tlb_fill(env_cpu(env), addr, size,
                         access_type, mmu_idx, retaddr);
@@ -1705,6 +1711,10 @@ load_helper(CPUArchState *env, target_ulong addr, TCGMemOpIdx oi,
 
             if (handled) {
                 uc->invalid_error = UC_ERR_OK;
+                /* The hook may have mapped memory, which can move the TLB. */
+                index = tlb_index(env, mmu_idx, addr);
+                entry = tlb_entry(env, mmu_idx, addr);
+                tlb_addr = code_read ? entry->addr_code : entry->addr_read;
                 /* If the TLB entry is for a different page, reload and try again.  */
                 if (!tlb_hit(env->uc, tlb_addr, addr)) {
                     if (!victim_tlb_hit(env, mmu_idx, index, tlb_off,
@@ -2210,6 +2220,17 @@ store_helper(CPUArchState *env, target_ulong addr, uint64_t val,
             if (uc->stop_request)
                 break;
         }
+
+        /* A hook may have mapped memory, which can move the TLB. */
+        index = tlb_index(env, mmu_idx, addr);
+        entry = tlb_entry(env, mmu_idx, addr);
+        if (tlb_entry_is_empty(entry)) {
+            tlb_fill(env_cpu(env), addr, size, MMU_DATA_STORE,
+                     mmu_idx, retaddr);
+            index = tlb_index(env, mmu_idx, addr);
+            entry = tlb_entry(env, mmu_idx, addr);
+        }
+        tlb_addr = tlb_addr_write(entry) & ~TLB_INVALID_MASK;
     }
 
     // Unicorn: callback on invalid memory
@@ -2243,6 +2264,10 @@ store_helper(CPUArchState *env, target_ulong addr, uint64_t val,
             return;
         } else {
             uc->invalid_error = UC_ERR_OK;
+            /* The hook may have mapped memory, which can move the TLB. */
+            index = tlb_index(env, mmu_idx, addr);
+            entry = tlb_entry(env, mmu_idx, addr);
+            tlb_addr = tlb_addr_write(entry);
             /* If the TLB entry is for a different page, reload and try again.  */
             if (!tlb_hit(env->uc, tlb_addr, addr)) {
                 if (!victim_tlb_hit(env, mmu_idx, index, tlb_off,
@@ -2288,6 +2313,10 @@ store_helper(CPUArchState *env, target_ulong addr, uint64_t val,
         }
 
         if (handled) {
+            /* The hook may have mapped memory, which can move the TLB. */
+            index = tlb_index(env, mmu_idx, addr);
+            entry = tlb_entry(env, mmu_idx, addr);
+            tlb_addr = tlb_addr_write(entry);
             /* If the TLB entry is for a different page, reload and try again.  */
             if (!tlb_hit(env->uc, tlb_addr, addr)) {
                 if (!victim_tlb_hit(env, mmu_idx, index, tlb_off,

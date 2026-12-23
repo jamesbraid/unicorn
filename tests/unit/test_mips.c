@@ -1,4 +1,7 @@
 #include "unicorn_test.h"
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 const uint64_t code_start = 0x10000000;
 const uint64_t code_len = 0x4000;
@@ -604,6 +607,83 @@ static void test_mips_mem_hook_in_delay_slot(void)
     OK(uc_close(uc));
 }
 
+static void test_mips_remap(uc_engine *uc, int *mapped)
+{
+    // the TLB only moves its tables once its 100 ms usage window has passed
+#ifdef _WIN32
+    Sleep(150);
+#else
+    usleep(150 * 1000);
+#endif
+    OK(uc_mem_map(uc, 0x100000 + 0x1000 * (*mapped)++, 0x1000, UC_PROT_ALL));
+}
+
+static void test_mips_remap_hook_cb(uc_engine *uc, uc_mem_type type,
+                                    uint64_t address, int size, int64_t value,
+                                    void *user_data)
+{
+    test_mips_remap(uc, user_data);
+}
+
+static bool test_mips_remap_fault_cb(uc_engine *uc, uc_mem_type type,
+                                     uint64_t address, int size, int64_t value,
+                                     void *user_data)
+{
+    test_mips_remap(uc, user_data);
+    OK(uc_mem_protect(uc, 0x40000, 0x1000, UC_PROT_ALL));
+    return true;
+}
+
+// Loads, stores and loads again through a hook of `type` that maps memory.
+static void test_mips_map_in_hook(int type, uint32_t perms)
+{
+    uc_engine *uc;
+    uc_hook hook;
+    int mapped = 0;
+    char code[] = "\x8d\x28\x00\x00"  // lw $t0, 0($t1)
+                  "\xad\x28\x00\x04"  // sw $t0, 4($t1)
+                  "\x8d\x2a\x00\x04"; // lw $t2, 4($t1)
+    uint32_t stored = LEINT32(0x78563412);
+    int t1 = 0x40000, t2 = 0;
+    void *callback = (type & (UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE))
+                         ? (void *)test_mips_remap_hook_cb
+                         : (void *)test_mips_remap_fault_cb;
+
+    uc_common_setup(&uc, UC_ARCH_MIPS, UC_MODE_MIPS32 | UC_MODE_BIG_ENDIAN,
+                    code, sizeof(code) - 1);
+    OK(uc_mem_map(uc, 0x40000, 0x1000, perms));
+    OK(uc_mem_write(uc, 0x40000, &stored, sizeof(stored)));
+    OK(uc_hook_add(uc, &hook, type, callback, &mapped, 1, 0));
+    OK(uc_reg_write(uc, UC_MIPS_REG_T1, &t1));
+
+    OK(uc_emu_start(uc, code_start, code_start + sizeof(code) - 1, 0, 0));
+
+    OK(uc_reg_read(uc, UC_MIPS_REG_T2, &t2));
+    TEST_CHECK(t2 == 0x12345678);
+
+    OK(uc_close(uc));
+}
+
+static void test_mips_map_in_read_hook(void)
+{
+    test_mips_map_in_hook(UC_HOOK_MEM_READ, UC_PROT_ALL);
+}
+
+static void test_mips_map_in_write_hook(void)
+{
+    test_mips_map_in_hook(UC_HOOK_MEM_WRITE, UC_PROT_ALL);
+}
+
+static void test_mips_map_in_read_prot_hook(void)
+{
+    test_mips_map_in_hook(UC_HOOK_MEM_READ_PROT, UC_PROT_WRITE);
+}
+
+static void test_mips_map_in_write_prot_hook(void)
+{
+    test_mips_map_in_hook(UC_HOOK_MEM_WRITE_PROT, UC_PROT_READ);
+}
+
 TEST_LIST = {
     {"test_mips_stop_at_branch", test_mips_stop_at_branch},
     {"test_mips_stop_at_delay_slot", test_mips_stop_at_delay_slot},
@@ -622,4 +702,8 @@ TEST_LIST = {
     {"test_mips_r10000_cp0", test_mips_r10000_cp0},
     {"test_mips_mem_hook_in_delay_slot", test_mips_mem_hook_in_delay_slot},
     {"test_mips_r12000_cp0", test_mips_r12000_cp0},
+    {"test_mips_map_in_read_hook", test_mips_map_in_read_hook},
+    {"test_mips_map_in_write_hook", test_mips_map_in_write_hook},
+    {"test_mips_map_in_read_prot_hook", test_mips_map_in_read_prot_hook},
+    {"test_mips_map_in_write_prot_hook", test_mips_map_in_write_prot_hook},
     {NULL, NULL}};
